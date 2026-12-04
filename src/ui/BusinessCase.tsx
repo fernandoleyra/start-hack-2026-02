@@ -158,7 +158,7 @@ export function BusinessCase(props: { evaluation: Evaluation; params: GlobalPara
       ) : (
         <>
           The zone is OFF in the model. Once it applies, a diesel truck pays an entry fee or the carrier must buy electric trucks; the hub chain
-          delivers with a {lastMileVehicle?.powertrain ?? 'zero-emission'} vehicle. Switch the zone on in the Model tab to see the fee move the ceiling.
+          delivers with {lastMileVehicle?.powertrain === 'diesel' ? 'a diesel vehicle today, which would have to change' : 'a vehicle without a combustion engine'}. Switch the zone on in the Model tab to see the fee move the ceiling.
         </>
       ),
       defaultPremium: zezOn ? 0 : 5,
