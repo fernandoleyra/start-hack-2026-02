@@ -305,7 +305,9 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       const w = X(slot.x1 - slot.x0) - 3;
       const y = Y(strip.y0) + 2;
       const hh = h - 4;
-      const booked = slot.bookedBy !== null;
+      const parkedCar = slot.use === 'park' && slot.bookedBy === -1;
+      const booked = slot.bookedBy !== null && !parkedCar;
+      if (parkedCar) drawParked(x, y, w, hh, slot.x0, ka);
       if (painted > 0.5) {
         // classic painted parking bay
         ctx.strokeStyle = `rgba(235,235,228,${0.5 * painted * ka})`;
@@ -328,6 +330,21 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
         ctx.fillText(`€${slot.price.toFixed(2)}`, x + w / 2, y + hh / 2 + 0.5);
       }
     }
+  }
+
+  /** Resident cars are not agents: a 'park' slot with bookedBy === -1 simply has a car sitting in it. */
+  function drawParked(x: number, y: number, w: number, h: number, key: number, a: number): void {
+    const tone = 70 + hash(key + 3) * 70;
+    const cw = Math.min(w - 5, h * 2.6);
+    const chh = Math.min(h - 3, 1.8 * sy);
+    const cx = x + (w - cw) / 2;
+    const cy = y + (h - chh) / 2;
+    roundRect(ctx, cx, cy, cw, chh, Math.min(4, chh * 0.3));
+    ctx.fillStyle = `rgba(${tone | 0},${(tone * 1.04) | 0},${(tone * 1.2) | 0},${0.9 * a})`;
+    ctx.fill();
+    roundRect(ctx, cx + cw * 0.28, cy + chh * 0.16, cw * 0.44, chh * 0.68, 2);
+    ctx.fillStyle = `rgba(10,14,24,${0.8 * a})`;
+    ctx.fill();
   }
 
   // ───────────── environment ─────────────

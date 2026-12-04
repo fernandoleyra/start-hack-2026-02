@@ -963,6 +963,8 @@ export function createEngine(opts: SimOptions = {}, headless = false): Engine {
           // double-parked
           a.speed = 0;
           a.state = 'doubleparked';
+          // back on a liquid street the exchange finds this van a slot: it clears the lane within seconds
+          if (state.effectiveMode === 'liquid') a.dwell = Math.min(a.dwell, 8);
           a.dwell -= dt;
           if (!warm) metrics.doubleParkMinutes += dt / 60;
           if (a.dwell <= 0) {
@@ -1211,7 +1213,8 @@ export function createEngine(opts: SimOptions = {}, headless = false): Engine {
       }
       if (out && !a.incursion) {
         a.incursion = true;
-        if (t > a.incCool && !warm) {
+        // only positioning-caused excursions count (not a strip narrowing under a wide body mid-morph)
+        if (t > a.incCool && !warm && Math.abs(errY) > 0.12) {
           metrics.incursions++;
           if (t - lastIncEvent > 4) {
             lastIncEvent = t;

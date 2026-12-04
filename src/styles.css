@@ -280,9 +280,9 @@ input:focus-visible {
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 46px 8% 22px;
+  padding: 34px 5% 16px;
   text-align: center;
-  background: linear-gradient(to top, rgba(2, 3, 7, 0.92) 20%, rgba(2, 3, 7, 0.62) 62%, transparent);
+  background: linear-gradient(to top, rgba(2, 3, 7, 0.9) 15%, rgba(2, 3, 7, 0.55) 60%, transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.4s;
@@ -299,14 +299,16 @@ input:focus-visible {
   letter-spacing: 0.22em;
   text-transform: uppercase;
   color: var(--cyan);
-  margin-bottom: 8px;
+  margin-bottom: 5px;
+  text-shadow: 0 1px 8px #000;
 }
 .cap-text {
-  font-size: clamp(21px, 2.25vw, 38px);
+  font-size: clamp(19px, 1.95vw, 34px);
   font-weight: 600;
-  line-height: 1.22;
+  line-height: 1.2;
   letter-spacing: -0.015em;
-  max-width: 30em;
+  max-width: 40em;
+  text-shadow: 0 1px 3px #000, 0 2px 24px #000;
   margin: 0 auto;
   text-wrap: balance;
   text-shadow: 0 2px 24px #000;

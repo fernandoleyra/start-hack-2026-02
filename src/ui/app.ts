@@ -428,7 +428,7 @@ export function mountApp(root: HTMLElement): void {
       const p = res.parsed;
       const chips: string[] = [];
       if (p.intent) chips.push(`<span class="pchip">${p.intent === 'reset' ? 'Reset' : esc(LAYOUTS[p.intent]?.name ?? p.intent)}</span>`);
-      if (p.from !== null) chips.push(`<span class="pchip">${fmtClock(p.from)}${p.to !== null ? ' → ' + fmtClock(p.to) : ''}</span>`);
+      if (p.from !== null) chips.push(`<span class="pchip">${fmtClock(p.from)}${p.to !== null ? ' → ' + (p.to >= 1440 ? '24:00' : fmtClock(p.to)) : ''}</span>`);
       chips.push(`<span class="pchip ${res.ok ? 'ok' : 'no'}">${res.ok ? 'compiled to street' : 'not applied'}</span>`);
       html = `<div class="psum ${res.ok ? 'ok' : 'no'}">${esc(res.summary)}</div><div class="pchips">${chips.join('')}</div>`;
       if (res.ok) policyInput.value = '';
