@@ -1,0 +1,48 @@
+/* Design tokens shared by every UI file. Use these variables; do not hard-code colours. */
+:root {
+  --bg: #f4f5f2;
+  --surface: #ffffff;
+  --surface-2: #eceee8;
+  --border: #d9dcd3;
+  --text: #171a16;
+  --text-muted: #5d6459;
+  --hub: #0b7a53; /* hub chain / our system */
+  --hub-soft: #dff2e9;
+  --truck: #c2410c; /* truck benchmark */
+  --truck-soft: #fde8dc;
+  --accent: #1d4ed8;
+  --warn: #b45309;
+  --bad: #b91c1c;
+  --radius: 10px;
+  --gap: 16px;
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--gap);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
