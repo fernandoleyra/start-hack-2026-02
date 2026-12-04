@@ -297,8 +297,10 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     for (const slot of state.kerb as KerbSlot[]) {
       const strip = slot.side === 'N' ? kN : kS;
       if (!strip) continue;
+      // the kerb strip can be re-purposed (e.g. as a bus lane): tiles only exist while it is kerb
+      const ka = strip.use === 'kerb' ? (strip.prevUse === 'kerb' ? 1 : strip.blend) : strip.prevUse === 'kerb' ? 1 - strip.blend : 0;
       const h = (strip.y1 - strip.y0) * sy;
-      if (h < 3) continue;
+      if (h < 3 || ka < 0.03) continue;
       const x = X(slot.x0) + 1.5;
       const w = X(slot.x1 - slot.x0) - 3;
       const y = Y(strip.y0) + 2;
@@ -306,7 +308,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       const booked = slot.bookedBy !== null;
       if (painted > 0.5) {
         // classic painted parking bay
-        ctx.strokeStyle = `rgba(235,235,228,${0.5 * painted})`;
+        ctx.strokeStyle = `rgba(235,235,228,${0.5 * painted * ka})`;
         ctx.lineWidth = 1.2;
         ctx.strokeRect(x - 1.5, Y(strip.y0), w + 3, h);
         continue;
@@ -315,15 +317,15 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       const pulse = booked ? 0.5 + 0.5 * Math.sin(t * 3.2 + slot.x0 * 0.3) : 0;
       const a = slot.use === 'closed' ? 0.12 : booked ? 0.34 + 0.22 * pulse : 0.14;
       roundRect(ctx, x, y, w, hh, 3);
-      ctx.fillStyle = rgba(col, a * (1 - painted));
+      ctx.fillStyle = rgba(col, a * (1 - painted) * ka);
       ctx.fill();
       ctx.lineWidth = booked ? 1.5 : 1;
-      ctx.strokeStyle = rgba(mix(col, WHITE, booked ? 0.4 : 0), (booked ? 0.9 : 0.45) * (1 - painted));
+      ctx.strokeStyle = rgba(mix(col, WHITE, booked ? 0.4 : 0), (booked ? 0.9 : 0.45) * (1 - painted) * ka);
       ctx.stroke();
       if (booked && w > 24 && hh > 10) {
         ctx.font = `600 ${clamp(hh * 0.48, 8, 11)}px ${FONT}`;
-        ctx.fillStyle = `rgba(255,255,255,${0.92 * (1 - painted)})`;
-        ctx.fillText(`€${slot.price.toFixed(2)}`, x + w / 2, slot.side === 'N' ? y + hh / 2 + 0.5 : y + hh / 2 + 0.5);
+        ctx.fillStyle = `rgba(255,255,255,${0.92 * (1 - painted) * ka})`;
+        ctx.fillText(`€${slot.price.toFixed(2)}`, x + w / 2, y + hh / 2 + 0.5);
       }
     }
   }

@@ -32,7 +32,7 @@ const DEFAULT_MIN: Record<string, number> = {
 };
 
 /** Jump to just before a layout begins so the morph happens on screen. */
-function approach(c: DemoCtl, id: LayoutId, leadMin = 1.5, speed = 30): void {
+function approach(c: DemoCtl, id: LayoutId, leadMin = 1, speed = 60): void {
   const m = c.minuteOf(id, DEFAULT_MIN[id] ?? 12 * 60);
   c.sim.setMinute((m - leadMin + 1440) % 1440);
   c.setSpeed(speed);
@@ -89,7 +89,7 @@ const STEPS: Step[] = [
   {
     dur: 10,
     kicker: 'Evening terrace',
-    text: 'At dusk terraces grow out of the kerb. One slow lane is all the cars still need.',
+    text: 'At dusk terraces grow out of the kerb. Two slow lanes are all the cars still need.',
     enter: (c) => approach(c, 'terrace'),
   },
   {
@@ -104,7 +104,7 @@ const STEPS: Step[] = [
   {
     dur: 15,
     kicker: 'Emergency corridor',
-    text: 'The street opens a corridor in front of it — and closes it behind. Every road user moved 1.5 m, exactly.',
+    text: 'The street opens a corridor in front of it — and closes it behind. Everyone knows exactly where to yield.',
     enter: (c) => {
       c.setSpeed(2);
       c.sim.dispatchAmbulance();

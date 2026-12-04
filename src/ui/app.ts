@@ -42,7 +42,6 @@ const METRICS: MetricDef[] = [
   {
     id: 'rev',
     label: 'Kerb revenue',
-    unit: 'today',
     get: (m) => m.kerbRevenue,
     fmt: (v) => '€' + (v < 10000 ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : int(v)),
     rgb: css(USE_RGB.kerb),
@@ -127,7 +126,7 @@ export function mountApp(root: HTMLElement): void {
             .join('')}
         </div>
         <div class="xsec">
-          <svg viewBox="0 0 300 74" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+          <svg viewBox="40 0 220 74" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
             <defs>
               <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                 <rect width="6" height="6" fill="rgba(255,60,72,0.30)"/><rect width="2.4" height="6" fill="rgba(255,60,72,0.9)"/>
@@ -139,7 +138,7 @@ export function mountApp(root: HTMLElement): void {
             <rect id="xBufR" x="240" y="14" width="0" height="40" fill="url(#hatch)"/>
             <line x1="60" y1="8" x2="60" y2="60" class="x-edge"/><line x1="240" y1="8" x2="240" y2="60" class="x-edge"/>
             <line x1="60" y1="67" x2="240" y2="67" class="x-dim"/>
-            <text x="150" y="72" class="x-txt" text-anchor="middle">3 m virtual lane</text>
+            <text x="150" y="72" class="x-txt" text-anchor="middle">3 m lane</text>
           </svg>
           <div class="xsec-read"><b id="bufVal"></b><span id="bufNote"></span></div>
         </div>
@@ -164,7 +163,7 @@ export function mountApp(root: HTMLElement): void {
       </div>
 
       <div class="panel side">
-        <div class="panel-head"><h2>Street Conductor</h2><span>policy in plain language</span></div>
+        <div class="panel-head"><h2>Street Conductor</h2><span>plain-language policy</span></div>
         <form class="conductor" id="policyForm" autocomplete="off">
           <input id="policyInput" type="text" placeholder="e.g. Friday market from 10 to 14" spellcheck="false" />
           <button class="btn solid" type="submit">Apply</button>
@@ -402,7 +401,6 @@ export function mountApp(root: HTMLElement): void {
     const ev = state.events;
     const last = ev.length ? ev[ev.length - 1] : null;
     if (last === lastEvent && ev.length === lastEventCount) return;
-    const fresh = last !== lastEvent;
     lastEvent = last;
     lastEventCount = ev.length;
     feed.innerHTML = ev
@@ -410,7 +408,7 @@ export function mountApp(root: HTMLElement): void {
       .reverse()
       .map(
         (e, i) =>
-          `<li class="${i === 0 && fresh ? 'new' : ''} t-${e.type}"><i style="background:${css(EVENT_RGB[e.type] ?? [200, 200, 200])}"></i><time>${fmtClock(
+          `<li class="t-${e.type}"><i style="background:${css(EVENT_RGB[e.type] ?? [200, 200, 200])}"></i><time>${fmtClock(
             e.minute,
           )}</time><span>${esc(e.message)}</span></li>`,
       )
