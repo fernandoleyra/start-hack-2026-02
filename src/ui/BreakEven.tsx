@@ -152,7 +152,7 @@ export const BreakEven = memo(function BreakEven({ params, meta, run }: Props) {
             <g key={i}>
               <line x1={M.l} x2={W - M.r} y1={sy(t)} y2={sy(t)} className={i === 0 ? 'axis-line' : 'grid-line'} />
               <text x={M.l - 8} y={sy(t) + 4} textAnchor="end" className="tick">
-                {num(t, yMax < 10 ? 1 : 0)}
+                {num(t, Number.isInteger(t) ? 0 : t < 10 ? 2 : 1)}
               </text>
             </g>
           ))}
