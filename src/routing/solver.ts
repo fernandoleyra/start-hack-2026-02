@@ -36,6 +36,7 @@ interface Visit {
   pallets: number;
   deadline: number;
   shipperIds: string[];
+  /** handling time for these pallets (the per-stop time is charged once per stop, see evalRoute) */
   service: number;
   /** cannot be on time even as a direct trip at the earliest departure */
   hopeless: boolean;
@@ -61,6 +62,8 @@ interface Ctx {
   /** earliest possible departure of a first trip */
   depart0: number;
   loadMin: number;
+  /** fixed service time charged once per stop (consecutive visits to one node are one stop) */
+  stopSvc: number;
   /** max loading + tour duration for multi-stop tours (variant parameter) */
   cycleCap: number;
 }
@@ -73,14 +76,22 @@ function evalRoute(ctx: Ctx, route: number[]): RouteEval {
   let slack = Infinity;
   let hasHopeless = false;
   let prev = 0;
+  let arrival = 0;
+  let singleNode = true;
   for (let k = 0; k < route.length; k++) {
     const v = ctx.visits[route[k]];
-    const leg = ctx.tt[prev][v.node];
-    km += ctx.km[prev][v.node];
-    drive += leg;
-    t += leg;
+    if (k === 0 || v.node !== prev) {
+      // a new stop; consecutive visits to the same node share arrival and per-stop service
+      if (k > 0) singleNode = false;
+      const leg = ctx.tt[prev][v.node];
+      km += ctx.km[prev][v.node];
+      drive += leg;
+      t += leg;
+      arrival = t;
+      t += ctx.stopSvc;
+    }
     if (v.hopeless) hasHopeless = true;
-    else slack = Math.min(slack, v.deadline - (ctx.depart0 + t));
+    else slack = Math.min(slack, v.deadline - (ctx.depart0 + arrival));
     t += v.service;
     load += v.pallets;
     prev = v.node;
@@ -88,10 +99,10 @@ function evalRoute(ctx: Ctx, route: number[]): RouteEval {
   km += ctx.km[prev][0];
   drive += ctx.tt[prev][0];
   t += ctx.tt[prev][0];
-  let ok = true;
-  if (route.length > 1) {
+  let ok = load <= ctx.cap + EPS;
+  // a direct out-and-back to one stop is always allowed (it has to be served somehow)
+  if (ok && !singleNode) {
     ok =
-      load <= ctx.cap + EPS &&
       slack >= -EPS &&
       (ctx.maxKm === undefined || km <= ctx.maxKm + EPS) &&
       ctx.loadMin + t <= ctx.cycleCap + EPS;
@@ -99,6 +110,19 @@ function evalRoute(ctx: Ctx, route: number[]): RouteEval {
   // a tour with a hopeless stop must leave as early as possible to limit the lateness
   if (hasHopeless) slack = Math.min(slack, 0);
   return { km, dur: t, drive, load, slack: Math.max(slack, 0), ok };
+}
+
+/** maximal runs of consecutive visits to the same node, as [start, end) index pairs */
+function blocksOf(ctx: Ctx, route: number[]): [number, number][] {
+  const out: [number, number][] = [];
+  let start = 0;
+  for (let k = 1; k <= route.length; k++) {
+    if (k === route.length || ctx.visits[route[k]].node !== ctx.visits[route[start]].node) {
+      out.push([start, k]);
+      start = k;
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------ construction
@@ -182,19 +206,23 @@ function improveIntra(ctx: Ctx, input: number[]): number[] {
         }
       }
     }
-    // or-opt: move a segment of 1..3 visits elsewhere
-    for (let len = 1; len <= 3 && len < n && !improved; len++) {
-      for (let p = 0; p + len <= n && !improved; p++) {
-        const seg = route.slice(p, p + len);
-        const rest = route.slice(0, p).concat(route.slice(p + len));
-        for (let q = 0; q <= rest.length && !improved; q++) {
-          if (q === p) continue;
+    // or-opt: move one stop (or two consecutive stops) elsewhere
+    const blocks = blocksOf(ctx, route);
+    for (let len = 1; len <= 2 && len < blocks.length && !improved; len++) {
+      for (let p = 0; p + len <= blocks.length && !improved; p++) {
+        const from = blocks[p][0];
+        const to = blocks[p + len - 1][1];
+        const seg = route.slice(from, to);
+        const rest = route.slice(0, from).concat(route.slice(to));
+        for (const [q] of blocksOf(ctx, rest).concat([[rest.length, rest.length]])) {
+          if (q === from) continue;
           const cand = rest.slice(0, q).concat(seg, rest.slice(q));
           const e = evalRoute(ctx, cand);
           if (e.ok && e.km < cur - EPS) {
             route = cand;
             cur = e.km;
             improved = true;
+            break;
           }
         }
       }
@@ -203,36 +231,58 @@ function improveIntra(ctx: Ctx, input: number[]): number[] {
   return route;
 }
 
-/** Move single visits between tours when that shortens the total distance. */
+/** Move whole stops between tours, or swap two stops, when that shortens the total distance. */
 function improveInter(ctx: Ctx, input: number[][]): number[][] {
   let routes = input;
   let improved = true;
   let guard = 0;
   while (improved && guard++ < 300) {
     improved = false;
-    const kms = routes.map((r) => evalRoute(ctx, r).km);
-    const loads = routes.map((r) => evalRoute(ctx, r).load);
+    const evals = routes.map((r) => evalRoute(ctx, r));
+    const blocks = routes.map((r) => blocksOf(ctx, r));
     outer: for (let a = 0; a < routes.length; a++) {
       const ra = routes[a];
-      for (let p = 0; p < ra.length; p++) {
-        const v = ra[p];
-        const newA = ra.slice(0, p).concat(ra.slice(p + 1));
+      for (const [s, e] of blocks[a]) {
+        const seg = ra.slice(s, e);
+        let segLoad = 0;
+        for (const v of seg) segLoad += ctx.visits[v].pallets;
+        // relocate the stop into another tour
+        const newA = ra.slice(0, s).concat(ra.slice(e));
         const eA = newA.length ? evalRoute(ctx, newA) : null;
-        if (eA && !eA.ok) continue;
-        const kmA = eA ? eA.km : 0;
-        for (let b = 0; b < routes.length; b++) {
-          if (b === a) continue;
-          if (loads[b] + ctx.visits[v].pallets > ctx.cap + EPS) continue;
+        if (!eA || eA.ok) {
+          const kmA = eA ? eA.km : 0;
+          for (let b = 0; b < routes.length; b++) {
+            if (b === a || evals[b].load + segLoad > ctx.cap + EPS) continue;
+            const rb = routes[b];
+            for (const [q] of blocks[b].concat([[rb.length, rb.length]])) {
+              const newB = rb.slice(0, q).concat(seg, rb.slice(q));
+              const eB = evalRoute(ctx, newB);
+              if (eB.ok && kmA + eB.km < evals[a].km + evals[b].km - EPS) {
+                const next = routes.slice();
+                next[a] = newA;
+                next[b] = newB;
+                routes = next.filter((r) => r.length > 0);
+                improved = true;
+                break outer;
+              }
+            }
+          }
+        }
+        // swap the stop with a stop of a later tour
+        for (let b = a + 1; b < routes.length; b++) {
           const rb = routes[b];
-          for (let q = 0; q <= rb.length; q++) {
-            const newB = rb.slice(0, q).concat([v], rb.slice(q));
-            const eB = evalRoute(ctx, newB);
-            if (!eB.ok) continue;
-            if (kmA + eB.km < kms[a] + kms[b] - EPS) {
+          for (const [s2, e2] of blocks[b]) {
+            const seg2 = rb.slice(s2, e2);
+            const swA = ra.slice(0, s).concat(seg2, ra.slice(e));
+            const swB = rb.slice(0, s2).concat(seg, rb.slice(e2));
+            const xA = evalRoute(ctx, swA);
+            if (!xA.ok) continue;
+            const xB = evalRoute(ctx, swB);
+            if (xB.ok && xA.km + xB.km < evals[a].km + evals[b].km - EPS) {
               const next = routes.slice();
-              next[a] = newA;
-              next[b] = newB;
-              routes = next.filter((r) => r.length > 0);
+              next[a] = swA;
+              next[b] = swB;
+              routes = next;
               improved = true;
               break outer;
             }
@@ -240,6 +290,63 @@ function improveInter(ctx: Ctx, input: number[][]): number[][] {
         }
       }
     }
+  }
+  return routes;
+}
+
+/**
+ * Tour elimination with split deliveries: dissolve one tour by moving its pallets, one by one,
+ * into spare capacity of the other tours (cheapest feasible insertion; an order may end up on
+ * several tours). Each round dissolves the tour whose removal is cheapest; repeats while possible.
+ */
+function eliminateTours(ctx: Ctx, input: number[][]): number[][] {
+  let routes = input;
+  let guard = 0;
+  while (routes.length > 1 && guard++ < 200) {
+    const evals = routes.map((r) => evalRoute(ctx, r));
+    const totalSpare = evals.reduce((sum, e) => sum + (ctx.cap - e.load), 0);
+    let best: number[][] | null = null;
+    let bestKm = Infinity;
+    for (let t = 0; t < routes.length; t++) {
+      if (totalSpare - (ctx.cap - evals[t].load) < evals[t].load - EPS) continue;
+      const others = routes.filter((_, k) => k !== t);
+      const oe = evals.filter((_, k) => k !== t);
+      let placedAll = true;
+      for (const v of routes[t]) {
+        let bi = -1;
+        let bestRoute: number[] | null = null;
+        let bestEval: RouteEval | null = null;
+        let bestDelta = Infinity;
+        for (let b = 0; b < others.length; b++) {
+          if (oe[b].load + ctx.visits[v].pallets > ctx.cap + EPS) continue;
+          const rb = others[b];
+          for (let q = 0; q <= rb.length; q++) {
+            const cand = rb.slice(0, q).concat([v], rb.slice(q));
+            const e = evalRoute(ctx, cand);
+            if (e.ok && e.km - oe[b].km < bestDelta - EPS) {
+              bestDelta = e.km - oe[b].km;
+              bi = b;
+              bestRoute = cand;
+              bestEval = e;
+            }
+          }
+        }
+        if (bi < 0 || !bestRoute || !bestEval) {
+          placedAll = false;
+          break;
+        }
+        others[bi] = bestRoute;
+        oe[bi] = bestEval;
+      }
+      if (!placedAll) continue;
+      const km = oe.reduce((sum, e) => sum + e.km, 0);
+      if (km < bestKm - EPS) {
+        bestKm = km;
+        best = others;
+      }
+    }
+    if (!best) break;
+    routes = best;
   }
   return routes;
 }
@@ -288,27 +395,37 @@ function schedule(ctx: Ctx, routes: number[][], earliest: number, allowMultiTrip
     let prev = 0;
     let serviceMin = 0;
     const stops: TourStop[] = [];
-    for (const idx of routes[k]) {
-      const v = ctx.visits[idx];
-      t += ctx.tt[prev][v.node];
+    for (const [from, to] of blocksOf(ctx, routes[k])) {
+      const first = ctx.visits[routes[k][from]];
+      t += ctx.tt[prev][first.node];
       const arrivalMin = t;
-      t += v.service;
-      serviceMin += v.service;
-      const isLate = arrivalMin > v.deadline + EPS;
-      if (isLate) {
-        lateVisits++;
-        late.add(v.stopId);
+      let svc = ctx.stopSvc;
+      let pallets = 0;
+      let isLate = false;
+      const shipperIds: string[] = [];
+      for (let p = from; p < to; p++) {
+        const v = ctx.visits[routes[k][p]];
+        svc += v.service;
+        pallets += v.pallets;
+        for (const id of v.shipperIds) if (!shipperIds.includes(id)) shipperIds.push(id);
+        if (arrivalMin > v.deadline + EPS) {
+          isLate = true;
+          lateVisits++;
+          late.add(v.stopId);
+        }
       }
+      t += svc;
+      serviceMin += svc;
       stops.push({
-        stopId: v.stopId,
-        nodeIndex: v.node,
-        pallets: v.pallets,
+        stopId: first.stopId,
+        nodeIndex: first.node,
+        pallets,
         arrivalMin,
         departMin: t,
         late: isLate,
-        shipperIds: v.shipperIds.slice(),
+        shipperIds,
       });
-      prev = v.node;
+      prev = first.node;
     }
     const returnMin = t + ctx.tt[prev][0];
     tours.push({
@@ -341,7 +458,8 @@ function schedule(ctx: Ctx, routes: number[][], earliest: number, allowMultiTrip
 
 /**
  * Capacitated VRP with delivery deadlines and multi-trip.
- * Clarke-Wright savings -> 2-opt / or-opt / relocate -> greedy vehicle assignment.
+ * Clarke-Wright savings -> 2-opt / or-opt / relocate / swap -> tour elimination with split
+ * deliveries -> greedy vehicle assignment.
  * Deterministic. Priority: no late stops, then fewest vehicles, then least km.
  */
 export function solveRouting(input: RoutingInput): RoutingResult {
@@ -356,12 +474,15 @@ export function solveRouting(input: RoutingInput): RoutingResult {
     for (let j = 0; j < n; j++) tt[i].push(i === j ? 0 : travelMin(matrix, i, j, vehicle, congestionFactor));
   }
 
-  // split orders into capacity-sized visits
+  // Split orders into small units (normally single pallets) so that an order can be spread over
+  // several vehicles or tours; units of one stop that stay together are reported as one TourStop.
+  const totalPallets = input.orders.reduce((sum, o) => sum + Math.max(0, o.pallets), 0);
+  const unit = Math.min(cap, Math.max(1, Math.ceil(totalPallets / 120)));
   const visits: Visit[] = [];
   for (const o of input.orders) {
     let remaining = o.pallets;
     while (remaining > EPS) {
-      const pallets = Math.min(cap, remaining);
+      const pallets = Math.min(unit, remaining);
       remaining -= pallets;
       visits.push({
         stopId: o.stopId,
@@ -369,7 +490,7 @@ export function solveRouting(input: RoutingInput): RoutingResult {
         pallets,
         deadline: o.deadlineMin,
         shipperIds: o.shipperIds,
-        service: vehicle.serviceMinPerStop + vehicle.serviceMinPerPallet * pallets,
+        service: vehicle.serviceMinPerPallet * pallets,
         hopeless: depart0 + tt[0][o.nodeIndex] > o.deadlineMin + EPS,
       });
     }
@@ -396,9 +517,15 @@ export function solveRouting(input: RoutingInput): RoutingResult {
 
   let best: Plan | null = null;
   for (const cycleCap of cycleCaps) {
-    const ctx: Ctx = { visits, km: matrix.km, tt, cap, maxKm: vehicle.maxTourKm, depart0, loadMin: loadMinPerTour, cycleCap };
-    let routes = clarkeWright(ctx).map((r) => improveIntra(ctx, r));
-    routes = improveInter(ctx, routes).map((r) => improveIntra(ctx, r));
+    const ctx: Ctx = { visits, km: matrix.km, tt, cap, maxKm: vehicle.maxTourKm, depart0, loadMin: loadMinPerTour, stopSvc: vehicle.serviceMinPerStop, cycleCap };
+    const polish = (rs: number[][]): number[][] =>
+      improveInter(ctx, rs.map((r) => improveIntra(ctx, r))).map((r) => improveIntra(ctx, r));
+    let routes = polish(clarkeWright(ctx));
+    for (let round = 0; round < 10; round++) {
+      const fewer = eliminateTours(ctx, routes);
+      if (fewer.length === routes.length) break;
+      routes = polish(fewer);
+    }
     const plan = schedule(ctx, routes, earliestDepartMin, allowMultiTrip);
     if (
       !best ||

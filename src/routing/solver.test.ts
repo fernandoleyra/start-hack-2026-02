@@ -234,6 +234,58 @@ describe('solveRouting', () => {
     for (const t of res.tours) if (t.stops.length > 1) expect(t.km).toBeLessThanOrEqual(16 + 1e-6);
   });
 
+  it('reports consecutive visits to one node as a single stop with one per-stop service', () => {
+    const input = buildInput(VAN, ['bakery']);
+    const first = input.orders[0];
+    // two shippers as two separate orders at the same node
+    input.orders = [
+      { ...first, pallets: 2, shipperIds: ['bakery'] },
+      { ...first, pallets: 1, shipperIds: ['produce'] },
+    ];
+    const res = solveRouting(input);
+    expect(res.tours).toHaveLength(1);
+    expect(res.tours[0].stops).toHaveLength(1);
+    const st = res.tours[0].stops[0];
+    expect(st.pallets).toBe(3);
+    expect([...st.shipperIds].sort()).toEqual(['bakery', 'produce']);
+    expect(st.departMin - st.arrivalMin).toBeCloseTo(VAN.serviceMinPerStop + 3 * VAN.serviceMinPerPallet, 9);
+    for (const t of solveRouting(buildInput(VAN, ['bakery', 'produce'])).tours) {
+      for (let k = 1; k < t.stops.length; k++) expect(t.stops[k].nodeIndex).not.toBe(t.stops[k - 1].nodeIndex);
+    }
+  });
+
+  it('combined shippers are never worse than separate runs (split deliveries)', () => {
+    const EVAN: VehicleType = {
+      ...VAN,
+      urbanSpeedKmh: 28,
+      highwaySpeedKmh: 80,
+      serviceMinPerStop: 5,
+      serviceMinPerPallet: 3,
+      maxTourKm: 150,
+    };
+    const setups: Partial<RoutingInput>[] = [
+      { earliestDepartMin: 210, loadMinPerTour: 15, congestionFactor: 1.15 },
+      { earliestDepartMin: 300, loadMinPerTour: 10, congestionFactor: 1 },
+      { earliestDepartMin: 240, loadMinPerTour: 15, congestionFactor: 1.6 },
+    ];
+    for (const vehicle of [EVAN, VAN]) {
+      for (const setup of setups) {
+        const bakery = solveRouting(buildInput(vehicle, ['bakery'], setup));
+        const produce = solveRouting(buildInput(vehicle, ['produce'], setup));
+        const input = buildInput(vehicle, ['bakery', 'produce'], setup);
+        const combined = solveRouting(input);
+        checkInvariants(input, combined);
+        expect(combined.feasible).toBe(true);
+        expect(combined.tours.length).toBeLessThanOrEqual(bakery.tours.length + produce.tours.length);
+        expect(combined.totalKm).toBeLessThanOrEqual(bakery.totalKm + produce.totalKm + 1e-6);
+        expect(combined.vehiclesUsed).toBeLessThanOrEqual(bakery.vehiclesUsed + produce.vehiclesUsed);
+      }
+    }
+    // the reference case packs 35 pallets into the minimum of ceil(35 / 4) = 9 tours
+    const ref = solveRouting(buildInput(EVAN, ['bakery', 'produce'], setups[0]));
+    expect(ref.tours.length).toBe(9);
+  });
+
   it('is deterministic', () => {
     const a = solveRouting(buildInput(VAN, ['bakery', 'produce']));
     const b = solveRouting(buildInput(VAN, ['bakery', 'produce']));
