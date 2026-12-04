@@ -30,7 +30,12 @@ export function buildMatrices(scenario: Scenario, params: GlobalParams): { hub: 
   };
 }
 
-export function buildOrders(scenario: Scenario, shipperIds: string[]): RoutingOrder[] {
+/**
+ * One order per stop by default. With `perShipper`, a stop served by two shippers yields two orders at
+ * the same node, which lets the solver fill vehicles more tightly (e.g. 2 + 1 + 1 pallets on a 4-pallet van).
+ */
+export function buildOrders(scenario: Scenario, shipperIds: string[], perShipper = false): RoutingOrder[] {
+  if (perShipper) return shipperIds.flatMap((id) => buildOrders(scenario, [id]));
   const orders: RoutingOrder[] = [];
   scenario.stops.forEach((stop, i) => {
     const served = shipperIds.filter((id) => (stop.demand[id] ?? 0) > 0);
@@ -60,7 +65,20 @@ function routeLastMile(
   matrix: DistanceMatrix,
   shipperIds: string[],
 ): VehicleOption {
-  const orders = buildOrders(scenario, shipperIds);
+  const whole = routeLastMileOrders(scenario, params, vehicle, matrix, buildOrders(scenario, shipperIds));
+  if (shipperIds.length < 2) return whole;
+  // Two formulations of the same demand; keep whichever plan is on time and cheaper.
+  const split = routeLastMileOrders(scenario, params, vehicle, matrix, buildOrders(scenario, shipperIds, true));
+  return rank([whole, split])[0];
+}
+
+function routeLastMileOrders(
+  scenario: Scenario,
+  params: GlobalParams,
+  vehicle: VehicleType,
+  matrix: DistanceMatrix,
+  orders: RoutingOrder[],
+): VehicleOption {
   const routing = solveRouting({
     matrix,
     orders,
